@@ -1,5 +1,10 @@
-module Monad (
-  Monad.Maybe
+-- author: JT
+
+-- See - https://stackoverflow.com/a/8877609
+{-# LANGUAGE DerivingVia, DeriveFunctor, StandaloneDeriving #-}
+
+module Monads (
+  Monads.Maybe
   , Cubed
   , Maybe3
 ) where
@@ -21,13 +26,28 @@ class Functor m => Monad m where
   mu :: m (m a) -> m a -- μ
   pure :: a -> m a     -- η
 
-bind :: (Monad.Monad m) => m a -> (a -> m b) -> m b
+bind :: (Monads.Monad m) => m a -> (a -> m b) -> m b
 bind v f = mu $ fmap f v
 
 -- `mu = \v -> bind v id<::m b -> m b>`
 -- where `a = m b` in the type signature of `bind`
+--
+--
+--
 
--- Monad.Monad => Prelude.Monad where (>>=) = bind; return = pure;
+newtype ViaMonad m a = ViaMonad (m a)
+  deriving (Prelude.Functor)
+
+instance Monads.Monad m => Prelude.Applicative (ViaMonad m) where
+  pure = ViaMonad . Monads.pure
+  (<*>) = ap
+
+instance Monads.Monad m => Prelude.Monad (ViaMonad m) where
+  ViaMonad mx >>= f = ViaMonad $ bind mx f'
+    where f' x = let ViaMonad mb = f x in mb -- apply and unwrap
+
+-- Monads.Monad => Prelude.Monad where (>>=) = bind; return = pure;
+
 --   laws:
 --   
 --   - `return x >>= h ≡ h x`
@@ -59,31 +79,27 @@ bind v f = mu $ fmap f v
 data Maybe a = Just a | Nothing
   deriving (Show)
 
-type Maybe3 a = Cubed Monad.Maybe a
+type Maybe3 a = Cubed Monads.Maybe a
 
-instance Functor Monad.Maybe where
-  fmap f (Monad.Just x) = Monad.Just $ f x
-  fmap _f Monad.Nothing = Monad.Nothing
+instance Functor Monads.Maybe where
+  fmap f (Monads.Just x) = Monads.Just $ f x
+  fmap _f Monads.Nothing = Monads.Nothing
 
-instance Monad.Monad Monad.Maybe where
-  mu Monad.Nothing = Monad.Nothing
-  mu (Monad.Just Monad.Nothing) = Monad.Nothing
-  mu (Monad.Just x ) = x
+instance Monads.Monad Monads.Maybe where
+  mu Monads.Nothing = Monads.Nothing
+  mu (Monads.Just Monads.Nothing) = Monads.Nothing
+  mu (Monads.Just x ) = x
 
-  pure = Monad.Just
+  pure = Monads.Just
 
-instance Prelude.Monad Monad.Maybe where
-  (>>=) = bind
+deriving via (ViaMonad Monads.Maybe) instance Prelude.Applicative Monads.Maybe
+deriving via (ViaMonad Monads.Maybe) instance Prelude.Monad Monads.Maybe
 
-instance Prelude.Applicative Monad.Maybe where
-  pure = Monad.pure
-  (<*>) = ap
+-- TODO: can this be generic over type constructor `f` (or `m` restrict to Monads.Monad)
+-- in place of `Monads.Maybe`?
+weNeedToGoDeeper :: [a] -> [Monads.Maybe a]
 
--- TODO: can this be generic over type constructor `f` (or `m` restrict to Monad.Monad)
--- in place of `Monad.Maybe`?
-weNeedToGoDeeper :: [a] -> [Monad.Maybe a]
-
-weNeedToGoDeeper l = Monad.Nothing : map Monad.Just l
+weNeedToGoDeeper l = Monads.Nothing : map Monads.Just l
 
 pow3 :: [a] -> [ Maybe3 a ]
 pow3 initLs =
@@ -92,7 +108,7 @@ pow3 initLs =
     pow2 = weNeedToGoDeeper pow1
   in weNeedToGoDeeper pow2
 
-bottomAndTop :: (Monad.Monad m) => [Cubed m a] -> ([m a], [m a])
+bottomAndTop :: (Monads.Monad m) => [Cubed m a] -> ([m a], [m a])
 
 bottomAndTop top_left =
   let
@@ -102,10 +118,10 @@ bottomAndTop top_left =
     topRes = map mu topRight
   in (topRes, bottomRes)
 
-testBind :: [a] -> (a -> Monad.Maybe b) -> [Monad.Maybe b]
+testBind :: [a] -> (a -> Monads.Maybe b) -> [Monads.Maybe b]
 -- ignoring the fact that monad laws say that the mapper func must
 -- be just f because we want to test that we have obeyed monad laws
-testBind initLs f = (Nothing >>= f) : map ((>>= f) . Monad.pure) initLs
+testBind initLs f = (Nothing >>= f) : map ((>>= f) . Monads.pure) initLs
 
 maybeTestMain :: IO()
 maybeTestMain =
@@ -126,16 +142,16 @@ maybeTestMain =
 data List a = Empty | Cons a (List a)
   deriving (Show, Eq)
 
-instance Functor Monad.List where
-  fmap f Empty = Empty
+instance Functor Monads.List where
+  fmap _f Empty = Empty
   fmap f (Cons x xs) = Cons (f x) (fmap f xs)
 
-instance Monad.Monad Monad.List where
+instance Monads.Monad Monads.List where
   mu Empty = Empty
   mu (Cons inner rest) = case inner of 
     Cons x inRest -> Cons x ( mu (Cons inRest rest) )
     Empty -> mu rest
   pure x = Cons x Empty
 
-
-
+deriving via (ViaMonad Monads.List) instance Prelude.Applicative Monads.List
+deriving via (ViaMonad Monads.List) instance Prelude.Monad Monads.List
